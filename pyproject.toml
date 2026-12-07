@@ -1,6 +1,6 @@
 [project]
 name = "choix"
-version = "0.4.1"
+version = "0.5.0"
 description = "Inference algorithms for models based on Luce's choice axiom."
 authors = [
   {name = "Lucas Maystre", email = "lucas@maystre.ch"},
