@@ -35,14 +35,17 @@ class PairwiseFcts:
 
     def _scatter(self, n_items: int, vals: NDArray[np.float64]) -> NDArray[np.float64]:
         """Add `vals` to the winner of each pair and subtract it from the loser."""
-        return np.bincount(self._win, weights=vals, minlength=n_items) - np.bincount(
-            self._los, weights=vals, minlength=n_items
-        )
+        wins = np.bincount(self._win, weights=vals, minlength=n_items)
+        losses = np.bincount(self._los, weights=vals, minlength=n_items)
+        # `bincount` with float weights returns float64; the cast is for type checkers.
+        return (wins - losses).astype(np.float64, copy=False)
 
     def objective(self, params: NDArray[np.float64]) -> float:
         """Compute the negative penalized log-likelihood."""
         val = self._penalty * np.sum(params**2)
-        val += self._counts @ np.logaddexp(0, -self._diffs(params))
+        # `np.sum` rather than `@`: matmul can raise spurious floating-point
+        # warnings with some BLAS backends (e.g., Apple Accelerate).
+        val += np.sum(self._counts * np.logaddexp(0, -self._diffs(params)))
         return float(val)
 
     def gradient(self, params: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -140,18 +143,17 @@ def _opt(
     if method == "Newton-CG":
         # `xtol`: Average relative error in solution xopt acceptable for
         # convergence [scipy doc].
-        if isinstance(fcts, PairwiseFcts):
-            # Hessian-vector products avoid building the dense n x n Hessian.
-            hess_kwargs = {"hessp": fcts.hessp}
-        else:
-            hess_kwargs = {"hess": fcts.hessian}
+        # Prefer Hessian-vector products when available: they avoid building
+        # the dense n x n Hessian.
+        hessp = getattr(fcts, "hessp", None)
         res = minimize(
             fcts.objective,
             x0,
             method=method,
             jac=fcts.gradient,
+            hess=fcts.hessian if hessp is None else None,
+            hessp=hessp,
             options={"xtol": tol, "maxiter": max_iter},
-            **hess_kwargs,
         )
     elif method == "BFGS":
         # `gtol`: Gradient norm must be less than gtol before successful
